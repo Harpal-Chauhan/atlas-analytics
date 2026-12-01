@@ -66,9 +66,14 @@ const OverviewStats = async ({
       BigInt(0),
     );
 
-    const selectedDayRollup = dailyRollups.find(
-      (item) => item.bucketStart.getTime() === selectedEndDate.getTime(),
-    );
+    const selectedDayRollup = dailyRollups.find((item) => {
+      return (
+        item.bucketStart.getUTCFullYear() ===
+          selectedEndDate.getUTCFullYear() &&
+        item.bucketStart.getUTCMonth() === selectedEndDate.getUTCMonth() &&
+        item.bucketStart.getUTCDate() === selectedEndDate.getUTCDate()
+      );
+    });
 
     const activeUsers = activityMetrics[0] ?? {
       wau: BigInt(0),
