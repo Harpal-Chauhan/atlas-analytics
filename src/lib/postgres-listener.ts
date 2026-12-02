@@ -98,11 +98,8 @@ const connectListener = async (): Promise<void> => {
 
     state.client = client;
 
+
     client.on("notification", (message) => {
-        console.log("[LIVE] PostgreSQL notification received:", {
-            channel: message.channel,
-            hasPayload: Boolean(message.payload),
-        });
         if (
             message.channel !== "atlas_events" ||
             !message.payload
@@ -127,10 +124,13 @@ const connectListener = async (): Promise<void> => {
 
     client.on("error", (error) => {
         console.error("[LIVE] PostgreSQL listener error:", error.message);
+
         if (state.client !== client) return;
 
         state.client = null;
         state.connected = false;
+
+        void client.end().catch(() => undefined);
 
         scheduleReconnect();
     });

@@ -104,77 +104,73 @@ export const GET = async (request: Request) => {
             tenantId,
             async (tx) => {
                 return tx.$queryRaw<RetentionRow[]>`
-                    WITH first_signup AS (
-                        SELECT
-                            "distinctId",
-                            MIN("occurredAt") AS "signupAt"
-                        FROM "Event"
-                        WHERE
-                            "tenantId" = ${tenantId}
-                            AND "eventName" = 'Sign Up'
-                        GROUP BY "distinctId"
-                    ),
+                    WITH first_activity AS (
+    SELECT
+        "distinctId",
+        MIN("occurredAt") AS "firstSeenAt"
+    FROM "Event"
+    WHERE "tenantId" = ${tenantId}
+    GROUP BY "distinctId"
+),
 
-                    cohort_users AS (
-                        SELECT
-                            "distinctId",
-                            "signupAt",
-                            date_trunc(
-                                'week',
-                                "signupAt" AT TIME ZONE 'UTC'
-                            ) AS "cohortWeek"
-                        FROM first_signup
-                        WHERE
-                            "signupAt" >= ${startAt}
-                            AND "signupAt" < ${endExclusive}
-                    ),
+cohort_users AS (
+    SELECT
+        "distinctId",
+        "firstSeenAt",
+        date_trunc(
+            'week',
+            "firstSeenAt" AT TIME ZONE 'UTC'
+        ) AS "cohortWeek"
+    FROM first_activity
+    WHERE
+        "firstSeenAt" >= ${startAt}
+        AND "firstSeenAt" < ${endExclusive}
+),
 
-                    cohort_sizes AS (
-                        SELECT
-                            "cohortWeek",
-                            COUNT(*)::bigint AS "cohortSize"
-                        FROM cohort_users
-                        GROUP BY "cohortWeek"
-                    ),
+cohort_sizes AS (
+    SELECT
+        "cohortWeek",
+        COUNT(*)::bigint AS "cohortSize"
+    FROM cohort_users
+    GROUP BY "cohortWeek"
+),
 
-                    weekly_activity AS (
-                        SELECT
-                            cu."cohortWeek",
-                            FLOOR(
-                                EXTRACT(
-                                    EPOCH FROM (
-                                        date_trunc(
-                                            'week',
-                                            activity."occurredAt" AT TIME ZONE 'UTC'
-                                        ) - cu."cohortWeek"
-                                    )
-                                ) / 604800
-                            )::int AS "weekNumber",
-                            COUNT(
-                                DISTINCT cu."distinctId"
-                            )::bigint AS "activeUsers"
-                        FROM cohort_users cu
-                        JOIN "Event" activity
-                            ON activity."tenantId" = ${tenantId}
-                            AND activity."distinctId" = cu."distinctId"
-                            AND activity."occurredAt" >= cu."signupAt"
-                            AND activity."occurredAt" < ${endExclusive}
-                        GROUP BY cu."cohortWeek", 2
-                    )
+weekly_activity AS (
+    SELECT
+        cu."cohortWeek",
+        FLOOR(
+            EXTRACT(
+                EPOCH FROM (
+                    date_trunc(
+                        'week',
+                        activity."occurredAt" AT TIME ZONE 'UTC'
+                    ) - cu."cohortWeek"
+                )
+            ) / 604800
+        )::int AS "weekNumber",
+        COUNT(DISTINCT cu."distinctId")::bigint AS "activeUsers"
+    FROM cohort_users cu
+    JOIN "Event" activity
+        ON activity."tenantId" = ${tenantId}
+        AND activity."distinctId" = cu."distinctId"
+        AND activity."occurredAt" >= cu."firstSeenAt"
+        AND activity."occurredAt" < ${endExclusive}
+    GROUP BY cu."cohortWeek", 2
+)
 
-                    SELECT
-                        wa."cohortWeek",
-                        wa."weekNumber",
-                        cs."cohortSize",
-                        wa."activeUsers"
-                    FROM weekly_activity wa
-                    JOIN cohort_sizes cs
-                        ON cs."cohortWeek" = wa."cohortWeek"
-                    WHERE wa."weekNumber" BETWEEN 0 AND 11
-                    ORDER BY
-                        wa."cohortWeek" ASC,
-                        wa."weekNumber" ASC
-                `;
+SELECT
+    wa."cohortWeek",
+    wa."weekNumber",
+    cs."cohortSize",
+    wa."activeUsers"
+FROM weekly_activity wa
+JOIN cohort_sizes cs
+    ON cs."cohortWeek" = wa."cohortWeek"
+WHERE wa."weekNumber" BETWEEN 0 AND 11
+ORDER BY
+    wa."cohortWeek" ASC,
+    wa."weekNumber" ASC
+                    `
             },
         );
 

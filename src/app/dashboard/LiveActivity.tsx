@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type LiveEventData = {
-  eventCount: number;
-  latestEventAt: string | null;
-  eventNames: string[];
+  events: {
+    id: string;
+    eventName: string;
+    receivedAt: string;
+  }[];
+  cursorAt: string;
+  cursorId: string;
 };
 
 const LiveActivity = () => {
@@ -17,35 +21,101 @@ const LiveActivity = () => {
   const [eventNames, setEventNames] = useState<string[]>([]);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
+  const seenEventIds = useRef(new Set<string>());
+
   useEffect(() => {
-    const eventSource = new EventSource("/api/analytics/live");
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cursorAt: string | null = null;
+    let cursorId: string | null = null;
 
-    eventSource.onopen = () => {
-      setStatus("connected");
-    };
+    const controller = new AbortController();
 
-    eventSource.onmessage = (event) => {
+    const poll = async () => {
       try {
-        const data: LiveEventData = JSON.parse(event.data);
+        const params = new URLSearchParams();
 
-        setTotalEvents((previous) => previous + data.eventCount);
+        if (cursorAt && cursorId) {
+          params.set("sinceAt", cursorAt);
+          params.set("sinceId", cursorId);
+        }
 
-        setEventNames((previous) => [
-          ...new Set([...previous, ...data.eventNames]),
-        ]);
+        const query = params.toString();
 
-        setLastUpdated(data.latestEventAt);
+        const response = await fetch(
+          `/api/analytics/live${query ? `?${query}` : ""}`,
+          {
+            cache: "no-store",
+            signal: controller.signal,
+          },
+        );
+
+        if (!response.ok) {
+          throw new Error(`Live polling failed: ${response.status}`);
+        }
+
+        const data: LiveEventData = await response.json();
+
+        cursorAt = data.cursorAt;
+        cursorId = data.cursorId;
+
+        if (data.events.length > 0) {
+          const newEvents = data.events.filter(
+            (event) => !seenEventIds.current.has(event.id),
+          );
+
+          if (newEvents.length > 0) {
+            newEvents.forEach((event) => {
+              seenEventIds.current.add(event.id);
+            });
+
+            if (seenEventIds.current.size > 1000) {
+              const oldestIds = Array.from(seenEventIds.current).slice(0, 500);
+
+              oldestIds.forEach((id) => seenEventIds.current.delete(id));
+            }
+
+            setTotalEvents((previous) => previous + newEvents.length);
+
+            setEventNames((previous) => [
+              ...new Set([
+                ...previous,
+                ...newEvents.map((event) => event.eventName),
+              ]),
+            ]);
+
+            const latestEvent = newEvents[newEvents.length - 1];
+
+            if (latestEvent) {
+              setLastUpdated(latestEvent.receivedAt);
+            }
+          }
+        }
+
+        setStatus("connected");
       } catch (error) {
-        console.error("Invalid live event data:", error);
+        if (error instanceof Error && error.name === "AbortError") {
+          return;
+        }
+
+        setStatus("disconnected");
+        console.error("Live polling error:", error);
+      } finally {
+        if (!stopped) {
+          timer = setTimeout(poll, 5000);
+        }
       }
     };
 
-    eventSource.onerror = () => {
-      setStatus("disconnected");
-    };
+    void poll();
 
     return () => {
-      eventSource.close();
+      stopped = true;
+      controller.abort();
+
+      if (timer) {
+        clearTimeout(timer);
+      }
     };
   }, []);
 
@@ -54,7 +124,7 @@ const LiveActivity = () => {
       label: "Connected",
       dot: "bg-[#20B58A]",
       badge: "border-[#B9DDC8] bg-[#EAF3E9] text-[#176C52]",
-      description: "Receiving live events",
+      description: "Connected; polling every 5 seconds",
     },
     connecting: {
       label: "Connecting",
@@ -71,6 +141,11 @@ const LiveActivity = () => {
   };
 
   const currentStatus = statusConfig[status];
+
+  const statusDescription =
+    status === "connected" && totalEvents > 0
+      ? "Connected; polling every 5 seconds"
+      : currentStatus.description;
 
   return (
     <section className="min-w-0 overflow-hidden rounded-2xl border border-[#DCE8DD] bg-white shadow-sm">
@@ -96,7 +171,7 @@ const LiveActivity = () => {
               Live Activity
             </h2>
             <p className="mt-1 text-xs text-[#718078] sm:text-sm">
-              Real-time incoming events
+              Latest events and incoming updates
             </p>
           </div>
         </div>
@@ -119,7 +194,7 @@ const LiveActivity = () => {
           <div className="rounded-xl border border-[#DCE8DD] bg-[#F8FAF4] p-4 sm:p-5">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-semibold text-[#718078] sm:text-sm">
-                Events Received
+                Recent Events Received
               </p>
 
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#EAF3E9] text-[#176C52]">
@@ -142,7 +217,7 @@ const LiveActivity = () => {
             </p>
 
             <p className="mt-2 text-xs text-[#829087]">
-              During this connection
+              Latest events loaded + new events
             </p>
           </div>
 
@@ -178,9 +253,7 @@ const LiveActivity = () => {
               {currentStatus.label}
             </p>
 
-            <p className="mt-2 text-xs text-[#829087]">
-              {currentStatus.description}
-            </p>
+            <p className="mt-2 text-xs text-[#829087]">{statusDescription}</p>
           </div>
         </div>
 
@@ -245,7 +318,7 @@ const LiveActivity = () => {
           </p>
 
           <p className="text-xs font-medium text-[#718078]">
-            Live event stream
+            Live event polling
           </p>
         </div>
       </div>

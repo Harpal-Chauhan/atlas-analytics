@@ -21,7 +21,6 @@ type DashboardPageProps = {
 const DashboardPage = async ({ searchParams }: DashboardPageProps) => {
   const session = await auth();
   const userId = session?.user?.id;
-  const tenantId = session?.user?.activeTenantId;
 
   if (!userId) {
     redirect("/login");

@@ -76,87 +76,83 @@ const RetentionHeatmap = async ({
   try {
     const rows = await prisma.$withTenant(userId, tenantId, async (tx) => {
       return tx.$queryRaw<RetentionRow[]>`
-          WITH first_signup AS (
-            SELECT
-              "distinctId",
-              MIN("occurredAt") AS "signupAt"
-            FROM "Event"
-            WHERE
-              "tenantId" = ${tenantId}
-              AND "eventName" = 'Sign Up'
-            GROUP BY "distinctId"
-          ),
-
-          cohort_users AS (
-            SELECT
-              "distinctId",
-              "signupAt",
-              date_trunc(
-                'week',
-                "signupAt" AT TIME ZONE 'UTC'
-              ) AS "cohortWeek"
-            FROM first_signup
-            WHERE
-              "signupAt" >= ${startAt}
-              AND "signupAt" < ${endExclusive}
-          ),
-
-          cohort_sizes AS (
-            SELECT
-              "cohortWeek",
-              COUNT(*)::bigint AS "cohortSize"
-            FROM cohort_users
-            GROUP BY "cohortWeek"
-          ),
-
-          activity_weeks AS (
-            SELECT DISTINCT
-              cu."cohortWeek",
-              activity."distinctId",
-              date_trunc(
-                'week',
-                activity."bucketStart" AT TIME ZONE 'UTC'
-              ) AS "activityWeek"
-            FROM "TenantUserActivityDaily" activity
-            JOIN cohort_users cu
-              ON cu."distinctId" = activity."distinctId"
-            WHERE
-              activity."tenantId" = ${tenantId}
-              AND activity."bucketStart" >=
-                date_trunc('day', cu."signupAt" AT TIME ZONE 'UTC')
-                AT TIME ZONE 'UTC'
-              AND activity."bucketStart" < ${endExclusive}
-          ),
-
-          weekly_activity AS (
-            SELECT
-              aw."cohortWeek",
-              (
-                (aw."activityWeek"::date - aw."cohortWeek"::date) / 7
-              )::int AS "weekNumber",
-              COUNT(*)::bigint AS "activeUsers"
-            FROM activity_weeks aw
-            WHERE
-              aw."activityWeek" >= aw."cohortWeek"
-              AND aw."activityWeek" < aw."cohortWeek" + INTERVAL '84 days'
-            GROUP BY
-              aw."cohortWeek",
-              2
-          )
-
+        WITH first_activity AS (
           SELECT
-            to_char(wa."cohortWeek", 'YYYY-MM-DD') AS "cohortWeek",
-            wa."weekNumber",
-            cs."cohortSize",
-            wa."activeUsers"
-          FROM weekly_activity wa
-          JOIN cohort_sizes cs
-            ON cs."cohortWeek" = wa."cohortWeek"
-          WHERE wa."weekNumber" BETWEEN 0 AND 11
-          ORDER BY
-            wa."cohortWeek" ASC,
-            wa."weekNumber" ASC
-        `;
+            "distinctId",
+            MIN("occurredAt") AS "firstSeenAt"
+          FROM "Event"
+          WHERE "tenantId" = ${tenantId}
+          GROUP BY "distinctId"
+        ),
+
+        cohort_users AS (
+          SELECT
+            "distinctId",
+            "firstSeenAt",
+            date_trunc(
+              'week',
+              "firstSeenAt" AT TIME ZONE 'UTC'
+            ) AS "cohortWeek"
+          FROM first_activity
+          WHERE
+            "firstSeenAt" >= ${startAt}
+            AND "firstSeenAt" < ${endExclusive}
+        ),
+
+        cohort_sizes AS (
+          SELECT
+            "cohortWeek",
+            COUNT(*)::bigint AS "cohortSize"
+          FROM cohort_users
+          GROUP BY "cohortWeek"
+        ),
+
+        activity_weeks AS (
+          SELECT DISTINCT
+            cu."cohortWeek",
+            activity."distinctId",
+            date_trunc(
+              'week',
+              activity."occurredAt" AT TIME ZONE 'UTC'
+            ) AS "activityWeek"
+          FROM "Event" activity
+          JOIN cohort_users cu
+            ON cu."distinctId" = activity."distinctId"
+          WHERE
+            activity."tenantId" = ${tenantId}
+            AND activity."occurredAt" >= cu."firstSeenAt"
+            AND activity."occurredAt" < ${endExclusive}
+        ),
+
+        weekly_activity AS (
+          SELECT
+            aw."cohortWeek",
+            (
+              (aw."activityWeek"::date - aw."cohortWeek"::date) / 7
+            )::int AS "weekNumber",
+            COUNT(*)::bigint AS "activeUsers"
+          FROM activity_weeks aw
+          WHERE
+            aw."activityWeek" >= aw."cohortWeek"
+            AND aw."activityWeek" < aw."cohortWeek" + INTERVAL '84 days'
+          GROUP BY
+            aw."cohortWeek",
+            2
+        )
+
+        SELECT
+          to_char(wa."cohortWeek", 'YYYY-MM-DD') AS "cohortWeek",
+          wa."weekNumber",
+          cs."cohortSize",
+          wa."activeUsers"
+        FROM weekly_activity wa
+        JOIN cohort_sizes cs
+          ON cs."cohortWeek" = wa."cohortWeek"
+        WHERE wa."weekNumber" BETWEEN 0 AND 11
+        ORDER BY
+          wa."cohortWeek" ASC,
+          wa."weekNumber" ASC
+      `;
     });
 
     cohorts = buildRetentionCohorts(rows);
@@ -340,7 +336,7 @@ const RetentionHeatmap = async ({
                 </thead>
 
                 <tbody>
-                  {cohorts.map((cohort, cohortIndex) => (
+                  {cohorts.map((cohort) => (
                     <tr
                       key={cohort.cohortWeek}
                       className="transition hover:bg-[#F8FAF4]"
@@ -379,6 +375,7 @@ const RetentionHeatmap = async ({
                         );
 
                         const isAvailable =
+                          index === 0 ||
                           weekEndExclusive <= selectedEndExclusive;
 
                         const rate = week?.retentionRate ?? 0;

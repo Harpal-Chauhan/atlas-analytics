@@ -320,79 +320,78 @@ async function* generateCsvRows(
         while (true) {
             const batch = await withTenant(userId, tenantId, async (tx) => {
                 return tx.$queryRaw<RetentionRow[]>(Prisma.sql`
-                    WITH first_signup AS (
-                        SELECT
-                            e."distinctId",
-                            MIN(e."occurredAt") AS "signupAt"
-                        FROM "Event" e
-                        WHERE
-                            e."tenantId" = ${tenantId}
-                            AND e."eventName" = 'Sign Up'
-                            AND e."occurredAt" >= ${selectedStart}
-                            AND e."occurredAt" < ${selectedEnd}
-                        GROUP BY e."distinctId"
-                    ),
+    WITH first_activity AS (
+        SELECT
+            e."distinctId",
+            MIN(e."occurredAt") AS "firstSeenAt"
+        FROM "Event" e
+        WHERE
+            e."tenantId" = ${tenantId}
+            AND e."occurredAt" < ${selectedEnd}
+        GROUP BY e."distinctId"
+    ),
 
-                    cohort_users AS (
-                        SELECT
-                            fs."distinctId",
-                            fs."signupAt",
-                            DATE_TRUNC(
-                                'week',
-                                fs."signupAt" AT TIME ZONE 'UTC'
-                            ) AS "cohortWeek"
-                        FROM first_signup fs
-                    ),
+    cohort_users AS (
+        SELECT
+            fa."distinctId",
+            fa."firstSeenAt",
+            DATE_TRUNC(
+                'week',
+                fa."firstSeenAt" AT TIME ZONE 'UTC'
+            ) AS "cohortWeek"
+        FROM first_activity fa
+        WHERE
+            fa."firstSeenAt" >= ${selectedStart}
+            AND fa."firstSeenAt" < ${selectedEnd}
+    ),
 
-                    cohort_sizes AS (
-                        SELECT
-                            cu."cohortWeek",
-                            COUNT(*)::bigint AS "cohortSize"
-                        FROM cohort_users cu
-                        GROUP BY cu."cohortWeek"
-                    ),
+    cohort_sizes AS (
+        SELECT
+            cu."cohortWeek",
+            COUNT(*)::bigint AS "cohortSize"
+        FROM cohort_users cu
+        GROUP BY cu."cohortWeek"
+    ),
 
-                    weekly_activity AS (
-                        SELECT
-                            cu."cohortWeek",
-                            FLOOR(
-                                EXTRACT(
-                                    EPOCH FROM (
-                                        DATE_TRUNC(
-                                            'week',
-                                            e."occurredAt" AT TIME ZONE 'UTC'
-                                        ) - cu."cohortWeek"
-                                    )
-                                ) / 604800
-                            )::int AS "weekNumber",
-                            COUNT(DISTINCT cu."distinctId")::bigint AS "activeUsers"
-                        FROM cohort_users cu
-                        JOIN "Event" e
-                            ON e."tenantId" = ${tenantId}
-                            AND e."distinctId" = cu."distinctId"
-                            AND e."occurredAt" >= cu."signupAt"
-                            AND e."occurredAt" < ${selectedEnd}
-                        GROUP BY
-                            cu."cohortWeek",
-                            "weekNumber"
-                    )
+    weekly_activity AS (
+        SELECT
+            cu."cohortWeek",
+            (
+                (
+                    DATE_TRUNC(
+                        'week',
+                        e."occurredAt" AT TIME ZONE 'UTC'
+                    )::date - cu."cohortWeek"::date
+                ) / 7
+            )::int AS "weekNumber",
+            COUNT(DISTINCT cu."distinctId")::bigint AS "activeUsers"
+        FROM cohort_users cu
+        JOIN "Event" e
+            ON e."tenantId" = ${tenantId}
+            AND e."distinctId" = cu."distinctId"
+            AND e."occurredAt" >= cu."firstSeenAt"
+            AND e."occurredAt" < ${selectedEnd}
+        GROUP BY
+            cu."cohortWeek",
+            2
+    )
 
-                    SELECT
-                        TO_CHAR(cs."cohortWeek", 'YYYY-MM-DD') AS "cohortWeek",
-                        cs."cohortSize",
-                        weeks.week_number AS "weekNumber",
-                        COALESCE(wa."activeUsers", 0)::bigint AS "activeUsers"
-                    FROM cohort_sizes cs
-                    CROSS JOIN generate_series(0, 11) AS weeks(week_number)
-                    LEFT JOIN weekly_activity wa
-                        ON wa."cohortWeek" = cs."cohortWeek"
-                        AND wa."weekNumber" = weeks.week_number
-                    ORDER BY
-                        cs."cohortWeek",
-                        weeks.week_number
-                    LIMIT ${BATCH_SIZE}
-                    OFFSET ${offset}
-                `);
+    SELECT
+        TO_CHAR(cs."cohortWeek", 'YYYY-MM-DD') AS "cohortWeek",
+        cs."cohortSize",
+        weeks.week_number AS "weekNumber",
+        COALESCE(wa."activeUsers", 0)::bigint AS "activeUsers"
+    FROM cohort_sizes cs
+    CROSS JOIN generate_series(0, 11) AS weeks(week_number)
+    LEFT JOIN weekly_activity wa
+        ON wa."cohortWeek" = cs."cohortWeek"
+        AND wa."weekNumber" = weeks.week_number
+    ORDER BY
+        cs."cohortWeek",
+        weeks.week_number
+    LIMIT ${BATCH_SIZE}
+    OFFSET ${offset}
+`);
             });
 
             if (batch.length === 0) {
@@ -403,14 +402,34 @@ async function* generateCsvRows(
                 const cohortSize = Number(row.cohortSize);
                 const activeUsers = Number(row.activeUsers);
 
+                const weekStart = new Date(
+                    `${row.cohortWeek}T00:00:00.000Z`,
+                );
+
+                weekStart.setUTCDate(
+                    weekStart.getUTCDate() + row.weekNumber * 7,
+                );
+
+                const weekEndExclusive = new Date(weekStart);
+
+                weekEndExclusive.setUTCDate(
+                    weekEndExclusive.getUTCDate() + 7,
+                );
+
+                const isAvailable =
+                    row.weekNumber === 0 ||
+                    weekEndExclusive <= selectedEnd;
+
                 yield [
                     row.cohortWeek,
                     String(cohortSize),
                     String(row.weekNumber),
-                    String(activeUsers),
-                    cohortSize > 0
-                        ? ((activeUsers / cohortSize) * 100).toFixed(2)
-                        : "0.00",
+                    isAvailable ? String(activeUsers) : "",
+                    !isAvailable
+                        ? ""
+                        : cohortSize > 0
+                            ? ((activeUsers / cohortSize) * 100).toFixed(2)
+                            : "0.00",
                 ];
             }
 

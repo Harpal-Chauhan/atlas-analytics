@@ -214,4 +214,8 @@ ATLAS implements multiple security mechanisms:
 
 ## License
 
+## Documentation
+
+- [Event Ingestion Quickstart](docs/INGESTION-QUICKSTART.md)
+
 This project is developed for academic and demonstration purposes.

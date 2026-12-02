@@ -8,23 +8,27 @@ type HourlyActivityProps = {
 
 const HourlyActivity = async ({ userId, tenantId }: HourlyActivityProps) => {
   const hourlyRollups = await withTenant(userId, tenantId, async (tx) => {
-    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-    return tx.tenantHourlyRollup.findMany({
-      where: {
-        tenantId,
-        bucketStart: {
-          gte: twentyFourHoursAgo,
-        },
-      },
-      orderBy: {
-        bucketStart: "asc",
-      },
-      select: {
-        bucketStart: true,
-        eventCount: true,
-      },
-    });
+    return tx.$queryRaw<Array<{ bucketStart: Date; eventCount: bigint }>>`
+  WITH hours AS (
+    SELECT generate_series(
+      date_trunc('hour', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+        - INTERVAL '23 hours',
+      date_trunc('hour', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',
+      INTERVAL '1 hour'
+    ) AS "bucketStart"
+  )
+  SELECT
+    hours."bucketStart",
+    COUNT(event."id")::bigint AS "eventCount"
+  FROM hours
+  LEFT JOIN "Event" event
+    ON event."tenantId" = ${tenantId}
+    AND event."occurredAt" >= hours."bucketStart"
+    AND event."occurredAt" < hours."bucketStart" + INTERVAL '1 hour'
+  GROUP BY hours."bucketStart"
+  ORDER BY hours."bucketStart" ASC
+`;
   });
 
   const maxHourlyEvents = Math.max(
