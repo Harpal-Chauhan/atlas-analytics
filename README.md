@@ -1,221 +1,128 @@
 # ATLAS – Multi-Tenant Product Analytics
 
-ATLAS is a secure, scalable, multi-tenant product analytics platform built for organizations to collect, process, visualize, and analyze product usage events. It provides tenant isolation, real-time analytics, team management, and performance monitoring.
+ATLAS is a secure and scalable product analytics platform that helps organizations collect, monitor, and analyze user activities from their websites and applications.
 
-## Tech Stack
+## 🚀 Features
 
-- **Frontend:** Next.js 15, React 19, TypeScript
-- **Backend:** Next.js App Router API Routes
-- **Database:** PostgreSQL
-- **ORM:** Prisma ORM
-- **Authentication:** Auth.js
-- **Validation:** Zod
-- **Testing:** Vitest
-- **Error Monitoring:** Sentry
-- **Styling:** Tailwind CSS
+- **Authentication:** Secure signup, login, and session management.
+- **Organization Management:** Create organizations, manage members, and invite team members.
+- **API Key Management:** Generate, manage, and revoke API keys.
+- **Event Ingestion:** Collect single and batch events through REST APIs.
+- **Analytics Dashboard:** Track DAU, WAU, MAU, event volume, and top events.
+- **Funnel Analysis:** Analyze user journeys and conversion rates.
+- **Retention Analysis:** Monitor user engagement and retention.
+- **Multi-Tenant Security:** PostgreSQL Row-Level Security (RLS) for data isolation.
+- **Rate Limiting & Quotas:** Control API requests and monthly event usage.
+- **Operations Console:** Monitor tenants, usage, and platform activity.
+- **Data Processing:** Automated hourly and daily analytics rollups.
 
-## Key Features
+## 🛠️ Tech Stack
 
-### 1. Authentication and Organization Management
-- User signup and login
-- Organization creation and switching
-- Team invitations and invitation acceptance
-- Role-based organization membership
-- Owner, Admin, and Viewer roles
+| Technology | Purpose |
+|---|---|
+| Next.js 15 | Frontend & Backend |
+| React 19 | UI Development |
+| TypeScript | Type Safety |
+| Tailwind CSS | Styling |
+| PostgreSQL | Database |
+| Prisma ORM | Database Management |
+| Auth.js | Authentication |
+| Zod | Data Validation |
+| Sentry | Error Monitoring |
+| Vitest | Testing |
+| Playwright | E2E Testing |
 
-### 2. API Key Management
-- API key creation and revocation
-- Secure API key hashing
-- API key authentication
-- Last-used tracking
+## ⚙️ Getting Started
 
-### 3. Event Ingestion
-- Single and batch event ingestion
-- Batch processing up to 500 events
-- Idempotency protection
-- Token-bucket rate limiting
-- Monthly event quota enforcement
-- Machine-readable HTTP 429 quota responses
-
-### 4. Multi-Tenant Security
-- PostgreSQL Row-Level Security (RLS)
-- Tenant-scoped database operations
-- Transaction-local tenant context
-- Tenant isolation tests
-- Secure organization-level data access
-
-### 5. Analytics Dashboard
-- Daily Active Users (DAU)
-- Weekly Active Users (WAU)
-- Monthly Active Users (MAU)
-- Event volume analytics
-- Top events
-- Custom date range filtering
-- Funnel analysis with 2–6 steps
-- Conversion rates and drop-off analysis
-- Weekly user retention analysis
-- Real-time event activity using Server-Sent Events (SSE)
-
-### 6. Data Processing and Performance
-- Automated hourly and daily rollups
-- Tenant-level analytics aggregation
-- User activity aggregation
-- Repeatable rollup processing
-- Optimized 90-day DAU queries
-
-### 7. Internal Operations
-- Internal operations console
-- Tenant monitoring
-- Event and quota usage monitoring
-- Tenant suspension management
-- Request ID tracking
-- Structured JSON logging
-
-### 8. Monitoring and Observability
-- Sentry error monitoring
-- Frontend and backend error tracking
-- Performance tracing
-- Privacy-conscious data collection settings
-
-## Getting Started
-
-### 1. Clone the Repository
+**1. Clone the repository**
 
 ```bash
 git clone https://github.com/Harpal-Chauhan/atlas-analytics.git
 cd atlas-analytics
 ```
 
-### 2. Install Dependencies
+**2. Install dependencies**
 
 ```bash
 npm install
 ```
 
-### 3. Configure Environment Variables
+**3. Configure environment variables**
 
-Create a local `.env` file and configure the required environment variables.
+Create a `.env` file and configure the required database, authentication, application, email, and monitoring environment variables.
 
-Required configuration may include:
-
-- PostgreSQL database connection
-- Auth.js authentication secret
-- Application URL
-- Email service API key
-- Sentry configuration
-
-Use the project's environment variable configuration as the source of truth.
-
-**Security:** Never commit `.env`, database credentials, API keys, or Sentry authentication tokens to GitHub.
-
-### 4. Run Database Migrations
+**4. Run database migrations**
 
 ```bash
 npx prisma migrate deploy
 npx prisma generate
 ```
 
-### 5. Start the Development Server
+**5. Start the development server**
 
 ```bash
 npm run dev
 ```
 
-Open:
+Open [http://localhost:3000](http://localhost:3000).
 
-http://localhost:3000
-
-## Available Scripts
-
-| Command | Description |
-|---|---|
-| `npm run dev` | Start development server |
-| `npm run build` | Create production build |
-| `npm run start` | Start production server |
-| `npm run lint` | Run ESLint |
-| `npm test` | Run automated tests |
-| `npm run rollups` | Process analytics rollups |
-| `npm run seed:events` | Generate seed events |
-
-## API Endpoints
+## 📡 Main API Endpoints
 
 | Method | Endpoint | Description |
 |---|---|---|
-| POST | `/api/v1/events` | Ingest single or batch events |
+| POST | `/api/v1/events` | Ingest events |
 | GET | `/api/api-keys` | List API keys |
 | POST | `/api/api-keys` | Create API key |
 | PATCH | `/api/api-keys/[id]` | Revoke API key |
-| POST | `/api/invitations` | Invite team members |
-| POST | `/api/invitations/accept` | Accept invitations |
-| GET | `/api/analytics/funnel` | Retrieve funnel analytics |
-| GET | `/api/analytics/retention` | Retrieve retention analytics |
-| GET | `/api/analytics/export` | Export analytics data |
-| GET | `/api/analytics/live` | Stream live analytics events |
+| GET | `/api/analytics/funnel` | Funnel analytics |
+| GET | `/api/analytics/retention` | Retention analytics |
+| GET | `/api/analytics/export` | Export analytics |
+| GET | `/api/analytics/live` | Live activity updates |
 
-## Testing
-
-Run the automated test suite:
+## 🧪 Available Commands
 
 ```bash
-npx vitest run tests
-```
-
-Check TypeScript:
-
-```bash
-npx tsc --noEmit
-```
-
-Build the application:
-
-```bash
+npm run dev
 npm run build
+npm run start
+npm run lint
+npm test
+npm run rollups
+npm run seed:events
+npm run test:e2e
 ```
 
-## Performance Verification
+## 🔐 Security
 
-The project includes performance testing for analytics queries and event ingestion.
-
-Verified test results:
-
-- 5 million events generated across 5 tenants
-- Event ingestion load test: 20,000 events
-- Measured throughput: approximately 204 events/second
-- 90-day DAU query execution: 0.909 ms in the recorded benchmark
-- PostgreSQL Row-Level Security isolation tests
-- Automated rollup and rate-limiting tests
-
-Performance results depend on the database, hardware, and deployment environment.
-
-## Security
-
-ATLAS implements multiple security mechanisms:
-
-- PostgreSQL Row-Level Security
-- Tenant-scoped database access
-- Hashed API key storage
-- API key revocation
-- Rate limiting
-- Monthly usage quotas
+- PostgreSQL Row-Level Security (RLS)
+- Tenant-based data isolation
+- Secure API key hashing
 - Role-based access control
-- Request ID tracking
-- Privacy-conscious error monitoring
+- API rate limiting
+- Monthly event quotas
+- Idempotency protection
 
-## Project Status
+## 📊 Performance
 
-- **Phase 1:** Authentication, organization management, and tenant isolation – Completed
-- **Phase 2:** Event ingestion, rate limiting, quotas, and analytics rollups – Completed
-- **Phase 3:** Analytics dashboard, funnels, retention, real-time updates, and testing – Completed
-- **Phase 4:** Operations console, observability, documentation, CI/CD, and deployment – In Progress
+- Tested with 5 million generated events across 5 tenants.
+- 20,000-event ingestion load test.
+- Approximately 204 events/second measured throughput.
+- 90-day DAU query benchmark: 0.909 ms.
 
-## Repository
+*Performance results depend on the execution environment.*
+
+## 📌 Project Status
+
+**Phase 1, 2, 3 & 4:** Completed
+
+## 🔗 Repository
 
 [GitHub – ATLAS Analytics](https://github.com/Harpal-Chauhan/atlas-analytics)
 
-## License
+## 📖 Documentation
 
-## Documentation
+[Event Ingestion Quickstart](docs/INGESTION-QUICKSTART.md)
 
-- [Event Ingestion Quickstart](docs/INGESTION-QUICKSTART.md)
+---
 
-This project is developed for academic and demonstration purposes.
+*Developed for academic and demonstration purposes.*
